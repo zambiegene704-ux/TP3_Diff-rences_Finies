@@ -1,0 +1,254 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{geometry}
+\geometry{margin=2.0cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{hyperref}
+
+\definecolor{bleu2ie}{RGB}{27,79,114}
+\definecolor{grisclair}{RGB}{245,247,250}
+
+\title{\vspace{-1cm}\textbf{\textcolor{bleu2ie}{INSTITUT INTERNATIONAL D'INGÉNIERIE DE L'EAU ET DE L'ENVIRONNEMENT (2iE)}}\\
+\Large \textbf{TP 03 : Différences finies — Poisson 1D, Diffusion FTCS et Ondes 1D}\\
+\large Méthodes Numériques 2 — Semestre S4 (2026--2027)}
+
+\author{
+\textbf{Membres du groupe :}\\
+KANAZOE Wendtoin Bruno \quad $\bullet$ \quad ZAMBI Egène \quad $\bullet$ \quad ILBOUDO Bassirata\\
+\textit{Enseignant : Dr Babacar LEYE}
+}
+\date{Décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{tcolorbox}[colback=grisclair,colframe=bleu2ie,title=\textbf{Mission et synthèse de la démarche}]
+L'objectif de ce travail pratique est d'implémenter, valider et analyser numériquement trois schémas aux différences finies en dimension 1 : le problème stationnaire de Poisson ($-u''=f$), l'équation de la chaleur transitoire ($u_t=u_{xx}$) par le schéma explicite FTCS, et l'équation des ondes ($u_{tt}=c^2u_{xx}$) par schéma centré à trois niveaux. Conformément aux exigences de vérification numérique, chaque algorithme est contrôlé par des calculs analytiques à la main, des tests unitaires exacts, une mesure de l'ordre de convergence $p_N$ et des contre-exemples contrôlés d'instabilité.
+\end{tcolorbox}
+
+\section{Équation de Poisson 1D et conditions aux limites (Q1--Q4)}
+
+\subsection{Q1. Assemblage à la main et identification de la solution exacte}
+On résout $-u''(x) = f(x)$ sur $[0,1]$ avec $N=4$ intervalles ($h = 1/4 = 0,25$), $f(x)=2$, $u(0)=\alpha=0$ et $u(1)=\beta=1$. Les inconnues intérieures sont $U_1, U_2, U_3$ aux nœuds $x_1=0,25$, $x_2=0,50$ et $x_3=0,75$. Après multiplication par $h^2 = 1/16$, le stencil $-U_{i-1} + 2U_i - U_{i+1} = h^2 f(x_i)$ donne :
+\begin{equation}
+\begin{pmatrix}
+2 & -1 & 0 \\
+-1 & 2 & -1 \\
+0 & -1 & 2
+\end{pmatrix}
+\begin{pmatrix}
+U_1 \\ U_2 \\ U_3
+\end{pmatrix}
+=
+\begin{pmatrix}
+h^2 f_1 + \alpha \\
+h^2 f_2 \\
+h^2 f_3 + \beta
+\end{pmatrix}
+=
+\begin{pmatrix}
+\frac{1}{16}\times 2 + 0 \\
+\frac{1}{16}\times 2 \\
+\frac{1}{16}\times 2 + 1
+\end{pmatrix}
+=
+\begin{pmatrix}
+1/8 \\ 1/8 \\ 9/8
+\end{pmatrix}.
+\end{equation}
+\textbf{Vérification :} Pour $U = (7/16,\, 3/4,\, 15/16)^T$ :
+\begin{itemize}
+    \item Ligne 1 : $2(7/16) - 12/16 = 2/16 = 1/8$.
+    \item Ligne 2 : $-7/16 + 2(12/16) - 15/16 = 2/16 = 1/8$.
+    \item Ligne 3 : $-12/16 + 2(15/16) = 18/16 = 9/8$.
+\end{itemize}
+Par double intégration de $-u''=2$, on obtient $u(x) = -x^2 + C_1 x + C_2$. Les conditions aux limites $u(0)=0$ et $u(1)=1$ imposent $C_2=0$ et $C_1=2$, soit \textbf{$u(x) = 2x - x^2$}. Les valeurs nodales sont exactes car l'erreur de troncature de la différence centrée dépend de $u^{(4)}(x)$, qui est identiquement nulle pour un polynôme de degré 2.
+
+\subsection{Q2. Tests unitaires et transfert analytique}
+La fonction \texttt{poisson1d} résout le système linéaire par élimination directe (\texttt{A\textbackslash b}) sans calculer l'inverse explicite $A^{-1}$ (qui est pleine et coûteuse).
+\begin{itemize}
+    \item \textbf{Tests affine ($1+2x$) et quadratique ($2x-x^2$) :} Pour $N \in \{4, 10, 20\}$, l'erreur maximale $E_\infty$ est inférieure à $10^{-14} \ll 10^{-10}$, les tailles sont $(N+1,1)$ et les bords sont exactement respectés.
+    \item \textbf{Transfert à $u_*(x) = 1 + 2x + \sin(2\pi x)$ :} La dérivation donne $f(x) = -u_*''(x) = 4\pi^2 \sin(2\pi x)$ avec les bords $\alpha = u_*(0) = 1$ et $\beta = u_*(1) = 3$. Pour $N=20$, on obtient $E_\infty = 8,2654 \times 10^{-3}$ et $\rho_\infty = 2,35 \times 10^{-13}$. L'erreur n'est plus nulle car la dérivée quatrième $u_*^{(4)}(x) = 16\pi^4 \sin(2\pi x) \neq 0$ génère un défaut de consistance en $\frac{h^2}{12} u_*^{(4)}(\xi_i)$.
+\end{itemize}
+
+\subsection{Q3--Q4. Mesure de l'ordre spatial et analyse critique}
+Pour $f(x) = \pi^2 \sin(\pi x)$ et $\alpha=\beta=0$, la solution exacte est $u(x) = \sin(\pi x)$. Les résultats obtenus sur trois maillages sont regroupés dans le Tableau~\ref{tab:poisson}.
+
+\begin{table}[ht]
+\centering
+\caption{Convergence spatiale du schéma de Poisson 1D pour $u(x) = \sin(\pi x)$.}
+\label{tab:poisson}
+\begin{tabular}{cccccc}
+\toprule
+$N$ & $h = 1/N$ & $E_\infty$ & $E_{2,h}$ & Ordre $p_N$ & Résidu $\rho_\infty = \|A_h U - F\|_\infty$ \\
+\midrule
+20 & 0,050000 & $2,0587 \times 10^{-3}$ & $1,4557 \times 10^{-3}$ & 2,0013 & $5,8287 \times 10^{-14}$ \\
+40 & 0,025000 & $5,1420 \times 10^{-4}$ & $3,6359 \times 10^{-4}$ & 2,0003 & $3,0115 \times 10^{-13}$ \\
+80 & 0,012500 & $1,2852 \times 10^{-4}$ & $9,0878 \times 10^{-5}$ & --- & $2,4244 \times 10^{-12}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{Analyse graphique (Figure~\ref{fig:poisson}) :} À chaque division de $h$ par 2, l'erreur est divisée par $2^2 = 4$ ($p_{20} = 2,0013$ et $p_{40} = 2,0003$), confirmant la pente théorique $2$ en échelle logarithmique.
+    \item \textbf{Résidu algébrique vs erreur de discrétisation :} Le résidu $\rho_\infty \approx 10^{-13}$ mesure uniquement la précision machine avec laquelle le système discret $A_h U = F$ a été résolu. L'erreur de discrétisation $E_\infty$ mesure l'écart entre la solution discrète exacte et la solution continue $u(x)$. Un code avec une condition de bord erronée (ex. \texttt{b(1)=alpha} au lieu de \texttt{b(1)=b(1)+alpha}) conserve un résidu nul mais converge vers une mauvaise fonction.
+    \item \textbf{Limite du test quadratique :} Sur un polynôme de degré $\le 3$, $u^{(4)} \equiv 0$, donc l'erreur de troncature est nulle quel que soit $h$ : on ne peut pas mesurer une décroissance en $O(h^2)$.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig1_poisson_convergence.png}
+\caption{Erreur maximale $E_\infty$ en fonction du pas $h$ en échelle log-log et droite de pente 2.}
+\label{fig:poisson}
+\end{figure}
+
+\section{Diffusion de la chaleur par schéma FTCS (Q5--Q9)}
+
+\subsection{Q5--Q6. Calculs à la main et mise à jour simultanée}
+Pour $u_t = u_{xx}$ avec $N=4$ ($h=0,25$), $r=0,4$ ($\Delta t = r h^2 = 0,025$) et $U_i^0 = \sin(\pi x_i)$, soit $U^0 = (0, \frac{\sqrt{2}}{2}, 1, \frac{\sqrt{2}}{2}, 0)^T$, la valeur au nœud central après un pas est :
+\begin{equation}
+U_2^1 = U_2^0 + r(U_1^0 - 2U_2^0 + U_3^0) = 1 + 0,4\left(\frac{\sqrt{2}}{2} - 2 + \frac{\sqrt{2}}{2}\right) = 1 + 0,4(\sqrt{2}-2) \simeq \mathbf{0,7656854249}.
+\end{equation}
+Pour l'impulsion $U^0 = (0, 0, 1, 0, 0)^T$ avec $r=0,4$ :
+\begin{itemize}
+    \item \textbf{Mise à jour simultanée (tableau \texttt{Unouveau} distinct) :} $U^1 = (0;\, 0,4;\, 0,2;\, 0,4;\, 0)^T$, puis au deuxième pas $U_2^2 = 0,2 + 0,4(0,4 - 0,4 + 0,4) = \mathbf{0,36}$.
+    \item \textbf{Mise à jour en place (erronée) :} Lors du balayage de gauche à droite, $U_1^1 = 0,4$ remplace $U_1^0$ avant le calcul de $U_2^1$, donnant $U_2^1 = 1 + 0,4(0,4 - 2 + 0) = 0,36$ dès le premier pas (ce qui correspond à un schéma de Gauss-Seidel transitoire non symétrique et non consistant avec FTCS).
+\end{itemize}
+
+\subsection{Q7--Q9. Profils temporels, instabilité contrôlée et convergence}
+Avec $N=20$, $T=0,1$ et $r_{\text{cible}}=0,4$, on obtient $m=100$ pas, $\Delta t = 10^{-3}$ et $r=0,4$ exactement. La solution numérique respecte le principe du maximum discret ($0 \le U_i^n \le 1$) et coïncide visuellement avec la référence $e^{-\pi^2 T}\sin(\pi x)$ (Figure~\ref{fig:chaleur_profils}).
+
+Pour l'étude de stabilité (Q8), on perturbe la donnée initiale par $10^{-6}\sin(19\pi x)$ ($N=20$). Le facteur d'amplification du mode $k=19$ vaut $G_{19} = 1 - 4r\sin^2\left(\frac{19\pi}{40}\right)$ :
+\begin{itemize}
+    \item \textbf{Cas stable ($r_{\text{cible}} = 0,4$) :} $m = 100$, $r = 0,400000$, $G_{19} = -0,590151$. Comme $|G_{19}| < 1$, la perturbation haute fréquence est amortie et $\|U^m\|_\infty = 0,371645$.
+    \item \textbf{Cas instable ($r_{\text{cible}} = 0,6$) :} $m = \lceil 0,1 / (0,6 \times 0,05^2) \rceil = 67$, d'où $r = 40/67 \simeq 0,597015 > 0,5$ et $G_{19} = \mathbf{-1,373359}$. Puisque $|G_{19}| > 1$, le mode oscille en signe et croît exponentiellement comme $(-1,3734)^n \times 10^{-6}$, atteignant $\|U^{67}\|_\infty = \mathbf{1704,64}$ à $T=0,1$ (Figure~\ref{fig:ftcs_stab}). Ce calcul est conservé comme contre-exemple numérique et ne représente aucune réalité physique.
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{minipage}{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_chaleur_profils.png}
+    \caption{Profils FTCS ($N=20$, $r=0,4$).}
+    \label{fig:chaleur_profils}
+\end{minipage}\hfill
+\begin{minipage}{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_ftcs_stabilite.png}
+    \caption{Normes FTCS stable vs instable.}
+    \label{fig:ftcs_stab}
+\end{minipage}
+\end{figure}
+
+En revenant à la donnée lisse ($\epsilon = 0$, $r_{\text{cible}} = 0,4$) à $T=0,1$, l'erreur globale décroît avec un ordre proche de 2 par rapport à $h$ (Tableau~\ref{tab:chaleur}). Comme $\Delta t = r h^2$, l'erreur de troncature $O(\Delta t + h^2)$ se comporte globalement comme $O(h^2)$ : cette expérience couplée ne permet pas de séparer l'ordre 1 en temps de l'ordre 2 en espace.
+
+\begin{table}[ht]
+\centering
+\caption{Convergence temporelle et spatiale couplée de FTCS à $T=0,1$ ($\epsilon=0$, $r=0,4$).}
+\label{tab:chaleur}
+\begin{tabular}{cccccc}
+\toprule
+$N$ & $h$ & $r$ réel & $\Delta t$ & $E_\infty(T=0,1)$ & Ordre $p_N$ \\
+\midrule
+20 & 0,0500 & 0,4 & $1,0000 \times 10^{-3}$ & $1,0625 \times 10^{-3}$ & 2,0037 \\
+40 & 0,0250 & 0,4 & $2,5000 \times 10^{-4}$ & $2,6495 \times 10^{-4}$ & 2,0009 \\
+80 & 0,0125 & 0,4 & $6,2500 \times 10^{-5}$ & $6,6195 \times 10^{-5}$ & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Module ondes 1D : vibration, propagation et CFL (Q11--Q14)}
+
+\subsection{Q11--Q12. Initialisation d'ordre 2, convergence et dispersion}
+Pour $u_{tt} = u_{xx}$ ($c=1$) avec vitesse initiale nulle ($v=0$), le développement de Taylor au premier pas impose le facteur $1/2$ : $U_i^1 = U_i^0 + \frac{\nu^2}{2}(U_{i-1}^0 - 2U_i^0 + U_{i+1}^0)$. Pour $N=4$, $T=0,2$, $\nu_{\text{cible}}=0,8$ et $g(x)=\sin(\pi x)$, on obtient $m=1$, $\Delta t = 0,2$, $\nu = 0,8$ et $U_2^1 = 1 + 0,32(\sqrt{2}-2) \simeq \mathbf{0,81254834}$. Les tests sur $g \equiv 0$, les bords nuls et le rejet des données incompatibles avec les bords sont validés.
+
+\begin{table}[ht]
+\centering
+\caption{Convergence du schéma centré d'ondes 1D à $T=0,4$ ($\nu_{\text{cible}}=0,8$).}
+\label{tab:ondes}
+\begin{tabular}{cccccc}
+\toprule
+$N$ & $h$ & $\Delta t$ & $\nu$ réel & $E_\infty(T=0,4)$ & Ordre $p_N$ \\
+\midrule
+20 & 0,0500 & 0,04 & 0,8 & $4,4295 \times 10^{-4}$ & 2,0015 \\
+40 & 0,0250 & 0,02 & 0,8 & $1,1062 \times 10^{-4}$ & 2,0004 \\
+80 & 0,0125 & 0,01 & 0,8 & $2,7648 \times 10^{-5}$ & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Comme le montre le Tableau~\ref{tab:ondes} et la Figure~\ref{fig:ondes_conv}, les ordres observés sont $p_{20} = 2,0015$ et $p_{40} = 2,0004$ (ordre 2 en espace et en temps avec $\Delta t \propto h$). Même lorsque le schéma est stable ($\nu \le 1$), la relation de dispersion numérique $\sin(\omega_h \Delta t/2) = \nu \sin(kh/2)$ implique $\omega_h \neq ck$ (sauf pour $\nu=1$) : les ondes numériques se propagent avec une légère erreur de vitesse de phase, induisant un déphasage cumulatif au cours du temps.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig4_ondes_convergence_mode.png}
+\caption{Convergence spatiale/temporelle à $T=0,4$ (gauche) et oscillation du mode propre (droite).}
+\label{fig:ondes_conv}
+\end{figure}
+
+\subsection{Q13. Impulsion compacte et transfert en $x_0 = 0,4$}
+Pour l'impulsion initiale $g(x) = \left[\max\left(1 - \left(\frac{x-x_0}{0,12}\right)^2, 0\right)\right]^3$, la formule de d'Alembert $u(x,t) = \frac{1}{2}[g(x-t) + g(x+t)]$ n'est valide que tant que les deux fronts de demi-amplitude n'ont pas atteint les extrémités fixes $x=0$ et $x=1$ (où se produit une réflexion avec inversion de signe).
+\begin{itemize}
+    \item \textbf{Cas centré ($x_0 = 0,5$) :} Le support initial est $[0,38;\, 0,62]$. Les deux fronts atteignent simultanément les bords à $t_{\max} = 0,38$. Sur $[0;\, 0,2]$, l'erreur maximale reste inférieure à $8,00 \times 10^{-4}$ (Figure~\ref{fig:ondes_imp}, gauche).
+    \item \textbf{Transfert décentré ($x_0 = 0,4$) :} Le support initial est $[0,28;\, 0,52]$. À vitesse $c=1$, \textbf{le front gauche touche le bord $x=0$ en premier à l'instant critique $t_{\max} = 0,4 - 0,12 = \mathbf{0,28}$} (tandis que le front droit n'atteint $x=1$ qu'à $t = 1 - 0,52 = 0,48$). La formule de d'Alembert sur la droite réelle est donc valide jusqu'à $T = 0,28$, date à laquelle on mesure $E_\infty(0,28) = 1,0903 \times 10^{-3}$ (Figure~\ref{fig:ondes_imp}, droite). Au-delà de $t=0,28$, il faudrait appliquer la méthode des images (réflexion impaire en $x=0$).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.90\textwidth]{figures/fig5_ondes_impulsion_transfert.png}
+\caption{Séparation de l'impulsion pour $x_0=0,5$ (gauche) et transfert décentré en $x_0=0,4$ jusqu'à $t=0,28$ (droite).}
+\label{fig:ondes_imp}
+\end{figure}
+
+\subsection{Q14. Contre-exemple contrôlé et dépassement de la condition CFL}
+Pour $N=40$, $T=1$ et $g(x) = \sin(\pi x) + 10^{-6}\sin(39\pi x)$ :
+\begin{itemize}
+    \item \textbf{Calcul stable ($\nu_{\text{cible}} = 0,8$) :} $m = 50$, $\nu = 0,800000 \le 1$. La solution oscille sans amplification et $\|U^{50}\|_\infty = 1,000000$ (identique à la solution continue bornée).
+    \item \textbf{Calcul instable ($\nu_{\text{cible}} = 1,1$) :} $m = \lceil 1 / (1,1 \times 0,025) \rceil = 37$, d'où $\nu = 40/37 \simeq \mathbf{1,081081} > 1$. Pour le mode $k=39$ ($\theta = 39\pi/40$), le polynôme caractéristique $\zeta^2 - 2a\zeta + 1 = 0$ donne $a = 1 - 2\nu^2\sin^2(39\pi/80) \simeq -1,333845$, d'où une racine dominante de module $|\zeta_+| = -a + \sqrt{a^2-1} \simeq \mathbf{2,216598} > 1$. Après $m=37$ pas, la perturbation est amplifiée d'un facteur $\sim 2,2166^{37}$, portant la norme finale à $\|U^{37}\|_\infty = \mathbf{3,0859 \times 10^6}$ (Figure~\ref{fig:ondes_cfl}).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig6_ondes_cfl.png}
+\caption{Évolution de la norme maximale pour les ondes 1D : stabilité ($\nu=0,8$) vs explosion CFL ($\nu=1,0811$).}
+\label{fig:ondes_cfl}
+\end{figure}
+
+\section{Conclusion argumentée et organisation du groupe (Q10)}
+
+\begin{tcolorbox}[colback=grisclair,colframe=bleu2ie,title=\textbf{Synthèse critique des résultats numériques}]
+\begin{enumerate}
+    \item \textbf{Validation multi-niveaux réussie :} Les trois solveurs (\texttt{poisson1d}, \texttt{chaleurFTCS}, \texttt{ondes1d}) ont passé l'ensemble des tests analytiques (exactitude sur polynômes de degré $\le 2$, premier pas FTCS $0,765685$, impulsion $0,36$, premier pas d'ondes $0,812548$) et respectent strictement les conditions aux limites de Dirichlet.
+    \item \textbf{Ordre de convergence confirmé :} Sur les maillages $N \in \{20, 40, 80\}$, les trois schémas présentent un ordre expérimental $p_N \approx 2,00$ en norme $L^\infty$. Toutefois, pour les schémas transitoires, les contraintes de pas de temps ($\Delta t \propto h^2$ pour FTCS et $\Delta t \propto h$ pour les ondes) couplent les erreurs spatiale et temporelle en $O(h^2)$.
+    \item \textbf{Preuve expérimentale des seuils de stabilité :} L'introduction d'une perturbation haute fréquence ($10^{-6}\sin((N-1)\pi x)$) démontre que des données initiales lisses masquent temporairement les instabilités. Dès que $r > 0,5$ pour FTCS ($|G_{19}|=1,373 > 1$) ou $\nu > 1$ pour les ondes ($|\zeta_+|=2,217 > 1$), l'explosion exponentielle invalide totalement la simulation.
+    \item \textbf{Choix de maillage et limites des modèles :} Le schéma explicite FTCS impose une contrainte sévère $\Delta t \le h^2/2$ : diviser $h$ par 2 multiplie par 4 le nombre de pas de temps (coût en $O(N^3)$). Pour les ondes, $\Delta t \le h/c$ est moins coûteux ($O(N^2)$), mais la dispersion numérique ($\omega_h \neq ck$) limite la précision sur des temps longs ou pour des fronts raides, tandis que la formule de d'Alembert cesse de s'appliquer dès la première réflexion aux bords ($t = 0,28$ pour $x_0 = 0,4$).
+\end{enumerate}
+\end{tcolorbox}
+
+\subsection*{Répartition des contributions des membres du groupe}
+\begin{table}[ht]
+\centering
+\begin{tabular}{p{4.5cm} p{11.2cm}}
+\toprule
+\textbf{Membre du groupe} & \textbf{Contributions techniques, vérifications et rédaction} \\
+\midrule
+\textbf{KANAZOE Wendtoin Bruno} & Implémentation de \texttt{poisson1d}, résolution à la main (Q1), tests unitaires affine/quadratique et transfert $u_*(x) = 1+2x+\sin(2\pi x)$ (Q2), tableau de convergence de Poisson (Q3--Q4), structuration du dépôt et mise en page LaTeX. \\
+\midrule
+\textbf{ZAMBI Egène} & Implémentation de \texttt{chaleurFTCS} avec mise à jour simultanée, vérification manuelle des pas initiaux (Q5--Q6), tracé des profils de diffusion (Q7), analyse spectrale et simulation du contre-exemple instable FTCS à $r_{\text{cible}}=0,6$ (Q8--Q9). \\
+\midrule
+\textbf{ILBOUDO Bassirata} & Implémentation de \texttt{ondes1d} avec initialisation de Taylor d'ordre 2 (Q11), étude de convergence et de dispersion du mode propre (Q12), transfert de l'impulsion décentrée en $x_0=0,4$ jusqu'à $t_{\max}=0,28$ (Q13), diagnostic d'instabilité CFL à $\nu_{\text{cible}}=1,1$ (Q14) et rédaction de la synthèse critique (Q10). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
